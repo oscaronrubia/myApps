@@ -1,7 +1,7 @@
 # myApps
 
-Apps web de Óscar R. Onrubia.
+Apps web de Óscar R. Onrubia: gratuitas, sin instalar nada y pensadas para el móvil.
 
-| App | Qué hace | Enlace |
+| App | Qué hace | Abrir |
 |---|---|---|
-| DocumentReaderORO | Lee en voz alta PDF, Word (.docx), Markdown, texto y páginas web, con las voces del móvil | https://oscaronrubia.github.io/myApps/DocumentReaderORO/ |
+| [DocumentReaderORO](DocumentReaderORO/) | Lee en voz alta PDF, Word, Markdown, texto y páginas web. Tiene voces descargables que siguen leyendo con la pantalla apagada. | https://oscaronrubia.github.io/myApps/DocumentReaderORO/ |
