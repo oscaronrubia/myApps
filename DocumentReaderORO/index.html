@@ -350,11 +350,13 @@ function restart() { S.gen++; synth.cancel(); const g = S.gen; setTimeout(() => 
 let bg = null;
 function bgAudio() {
   if (bg) return bg;
-  const rate = 8000, n = rate * 2, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  // 30 s en PCM de 8 bits: Chrome en Android solo muestra controles y mantiene viva la página
+  // con audios de más de 5 segundos.
+  const rate = 8000, n = rate * 30, buf = new ArrayBuffer(44 + n), v = new DataView(buf);
   const w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
-  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
-  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, (i % 2 ? 3 : -3), true);   // ruido inaudible
+  w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) v.setUint8(44 + i, i % 2 ? 129 : 127);   // ruido inaudible
   bg = new Audio(URL.createObjectURL(new Blob([buf], { type: 'audio/wav' })));
   bg.loop = true; bg.volume = 0.05;
   return bg;
