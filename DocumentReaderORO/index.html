@@ -107,6 +107,7 @@ button:disabled{opacity:.4;cursor:default}
     <label>Voz<select id="voice"><option value="">Voz por defecto (español)</option></select></label>
     <label>Velocidad <b id="rateVal">1,0×</b><input type="range" id="rate" min="0.5" max="2.5" step="0.1" value="1"></label>
   </div>
+  <div class="row" id="voiceTools" hidden><button id="delVoice">Borrar esta voz del móvil</button><button id="delAll">Borrar todas las voces</button></div>
 </section>
 <section id="docHead" hidden><h2 id="docTitle"></h2><p id="docMeta"></p></section>
 <article id="doc"><p class="empty">Abre un documento, pega un texto o indica un enlace. Toca cualquier párrafo para empezar a leer desde ahí.</p></article>
@@ -364,6 +365,19 @@ const call = m => new Promise((res, rej) => { const id = ++P.seq; P.waits[id] = 
 async function refreshStored() {
   try { P.stored = (await call({ type: 'stored' })).list || []; } catch { P.stored = []; }
   for (const e of PIPER) { const o = document.querySelector('option[value="' + e.id + '"]'); if (o) o.textContent = e.name + (P.stored.includes(e.v) ? ' · descargada' : ' · descargar ' + e.mb + ' MB'); }
+  toolsUpdate();
+}
+function toolsUpdate() {
+  const e = pick();
+  $('voiceTools').hidden = !P.stored.length;
+  $('delVoice').hidden = !(e && P.stored.includes(e.v));
+}
+async function delVoices(list) {
+  stop();
+  for (const v of list) { try { await call({ type: 'remove', voice: v }); } catch {} if (P.ready === v) P.ready = ''; }
+  clearCache();
+  await refreshStored();
+  msg(list.length > 1 ? 'He borrado todas las voces descargadas.' : 'He borrado la voz del móvil.');
 }
 function ensureVoice(e) {
   if (P.ready === e.v) return Promise.resolve();
@@ -558,7 +572,10 @@ $('doc').addEventListener('click', e => { const b = e.target.closest('.blk'); if
 $('doc').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('blk')) e.target.click(); });
 $('rate').addEventListener('input', () => { $('rateVal').textContent = (+$('rate').value).toFixed(1).replace('.', ',') + '×'; LS.set('lector.rate', +$('rate').value); });
 $('rate').addEventListener('change', () => { if (pick()) { if (P.audio) P.audio.playbackRate = +$('rate').value; } else if (S.playing) restart(); });
+$('delVoice').addEventListener('click', () => { const e = pick(); if (e) delVoices([e.v]); });
+$('delAll').addEventListener('click', () => delVoices([...P.stored]));
 $('voice').addEventListener('change', () => {
+  if (P.on) toolsUpdate();
   LS.set('lector.voice', $('voice').value);
   S.chunk = 0;
   const e = pick();
