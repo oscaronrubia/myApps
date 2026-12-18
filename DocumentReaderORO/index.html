@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>DocumentReaderORO</title>
 <meta name="claude:search" content="Aplicación móvil que lee documentos en voz alta con las voces del propio teléfono. Abre archivos Markdown, texto, PDF y Word, texto pegado o el enlace de una página web, y permite elegir voz y velocidad, pausar, saltar por párrafos o títulos y retomar donde se dejó. Parecida a un lector de pantalla o a un audiolibro para tus propios documentos.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#e3120b">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
 <style>
@@ -451,7 +455,7 @@ document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click
 }));
 
 /* ---------- arranque ---------- */
-if (/github\.io$/.test(location.hostname)) $('claudeNote').hidden = true;
+if (/github\.io$/.test(location.hostname)) { $('claudeNote').hidden = true; if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {}); }
 const r0 = LS.get('lector.rate', 1); $('rate').value = r0; $('rate').dispatchEvent(new Event('input'));
 const lastUrl = LS.get('lector.url', ''); if (lastUrl) $('url').value = lastUrl;
 const last = LS.get('lector.last', null);
