@@ -213,18 +213,29 @@ async function pdfToBlocks(buf, onProg) {
   const lines = [];
   for (let p = 1; p <= pdf.numPages; p++) {
     onProg && onProg(p, pdf.numPages);
-    const tc = await (await pdf.getPage(p)).getTextContent();
+    const pg = await pdf.getPage(p), ph = pg.getViewport({ scale: 1 }).height || 842;
+    const tc = await pg.getTextContent();
     let cur = null;
     for (const it of tc.items) {
       if (!('str' in it)) continue;
       const y = it.transform[5], h = Math.abs(it.transform[3]) || it.height || 10;
-      if (!cur || Math.abs(y - cur.y) > h * 0.5) { if (cur) lines.push(cur); cur = { s: '', y, h, page: p }; }
+      if (!cur || Math.abs(y - cur.y) > h * 0.5) { if (cur) lines.push(cur); cur = { s: '', y, h, page: p, yr: y / ph }; }
       cur.s += it.str; cur.h = Math.max(cur.h, h);
       if (it.hasEOL) { lines.push(cur); cur = null; }
     }
     if (cur) lines.push(cur);
   }
-  const L = lines.map(l => ({ ...l, s: l.s.replace(/\s+/g, ' ').trim() })).filter(l => l.s);
+  let L = lines.map(l => ({ ...l, s: l.s.replace(/\s+/g, ' ').trim() })).filter(l => l.s);
+  if (!L.length) return [];
+  // Quita encabezados y pies de página: líneas en el margen superior o inferior que se repiten
+  // en varias páginas (comparando sin números) o que son solo un número de página.
+  const pages = new Set(L.map(l => l.page)).size;
+  const margin = l => l.yr > 0.9 || l.yr < 0.1;
+  const key = l => l.s.toLowerCase().replace(/\d+/g, '#');
+  const seen = {};
+  for (const l of L) if (margin(l)) (seen[key(l)] ||= new Set()).add(l.page);
+  const pageNo = /^(p[áa]g(ina)?\.?|page|p\.)?\s*[-–—(\[]?\s*(\d{1,4}|[ivxlcdm]{1,6})\s*[-–—)\]]?\s*((de|of|\/)\s*\d{1,4})?$/i;
+  L = L.filter(l => !(margin(l) && (pageNo.test(l.s) || (pages > 2 && seen[key(l)].size >= Math.max(2, pages * 0.3)))));
   if (!L.length) return [];
   const hs = L.map(l => l.h).sort((a, b) => a - b), body = hs[Math.floor(hs.length / 2)];
   const gaps = []; for (let i = 1; i < L.length; i++) if (L[i].page === L[i - 1].page) { const g = L[i - 1].y - L[i].y; if (g > 0) gaps.push(g); }
