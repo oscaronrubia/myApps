@@ -15,10 +15,12 @@
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#10191e);--ink:light-dark(#121212,#e9eef0);--mut:light-dark(#5b6770,#9fb0b8);--panel:light-dark(#e3ecf0,#1a2a32);--line:light-dark(#c9d6dc,#2c404a);--red:#e3120b;--slate:light-dark(#2e6f8e,#7fb8d4);--hl:light-dark(#fff1c2,#3a3410)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(150px + env(safe-area-inset-bottom))}
-header{padding:calc(14px + env(safe-area-inset-top)) 16px 10px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
-header .tab{width:10px;height:28px;background:var(--red);flex:none}
-h1{font:600 26px/1.05 "Source Serif 4",Georgia,serif;margin:0;flex:1}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(110px + env(safe-area-inset-bottom))}
+header{padding:calc(12px + env(safe-area-inset-top)) 12px 8px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
+header .tab{width:8px;height:24px;background:var(--red);flex:none}
+h1{font:600 clamp(15px,4.4vw,26px)/1.1 "Source Serif 4",Georgia,serif;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header button{flex:none;min-height:40px;padding:0 8px;font-size:13px}
+html,body{max-width:100%;overflow-x:hidden}
 main{max-width:760px;margin:0 auto;padding:0 16px}
 button,select,input,textarea{font:inherit;color:inherit}
 button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 14px;cursor:pointer}
@@ -27,7 +29,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-vis
 #open{background:var(--panel);margin:14px -16px 0;padding:14px 16px 16px}
 @media(min-width:792px){#open{margin-inline:0;border-radius:14px}}
 .tabs{display:flex;gap:6px;margin-bottom:12px}
-.tabs button{flex:1;padding:0 6px;font-weight:600;background:transparent}
+.tabs button{flex:1;padding:0 4px;font-weight:600;background:transparent;font-size:14px}
 .tabs button[aria-selected=true]{background:var(--bg);border-color:var(--slate);color:var(--slate)}
 .pane[hidden]{display:none}
 .drop{display:block;border:2px dashed var(--line);border-radius:12px;padding:22px 14px;text-align:center;background:var(--bg);cursor:pointer}
@@ -61,15 +63,15 @@ input[type=range]{width:100%;accent-color:var(--red);min-height:44px}
 .blk.q{border-left:3px solid var(--line);border-radius:0;padding-inline-start:14px;font-style:italic}
 .blk.on{background:var(--hl)}
 .empty{color:var(--mut);text-align:center;padding:40px 10px}
-#bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:8px 12px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(0,0,0,.08)}
-#prog{height:4px;background:var(--panel);border-radius:2px;overflow:hidden;max-width:760px;margin:0 auto 8px}
+#bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:6px 12px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(0,0,0,.08)}
+#prog{height:4px;background:var(--panel);border-radius:2px;overflow:hidden;max-width:760px;margin:0 auto 6px}
 #prog i{display:block;height:100%;width:0;background:var(--red)}
-.ctr{display:flex;justify-content:center;align-items:center;gap:8px;max-width:520px;margin:0 auto}
-.ctr button{flex:1;padding:0;display:grid;place-items:center;min-height:52px}
-.ctr button svg{width:24px;height:24px;fill:currentColor}
-#play{flex:1.6;border-radius:26px}
-#play svg{width:28px;height:28px}
-#status{text-align:center;font-size:13px;color:var(--mut);margin:6px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ctr{display:flex;justify-content:center;align-items:center;gap:6px;max-width:420px;margin:0 auto}
+.ctr button{flex:1;padding:0;display:grid;place-items:center;min-height:44px;border-radius:12px}
+.ctr button svg{width:20px;height:20px;fill:currentColor}
+#play{flex:1.4;border-radius:22px}
+#play svg{width:24px;height:24px}
+#status{text-align:center;font-size:12px;color:var(--mut);margin:4px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 button:disabled{opacity:.4;cursor:default}
 @media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 </style>
