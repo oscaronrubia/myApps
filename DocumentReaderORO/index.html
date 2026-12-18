@@ -53,6 +53,7 @@ input[type=range]{width:100%;accent-color:var(--red);min-height:44px}
 .blk.h1{font-size:24px}.blk.h2{font-size:20px}.blk.h3{font-size:18px}
 .blk.li{padding-inline-start:26px;position:relative}
 .blk.li::before{content:"•";position:absolute;left:10px;color:var(--mut)}
+.blk.tr{font:15px/1.5 Inter,system-ui,sans-serif;border-left:3px solid var(--slate);border-radius:0 8px 8px 0;padding-inline-start:12px}
 .blk.q{border-left:3px solid var(--line);border-radius:0;padding-inline-start:14px;font-style:italic}
 .blk.on{background:var(--hl)}
 .empty{color:var(--mut);text-align:center;padding:40px 10px}
@@ -167,7 +168,20 @@ function htmlToBlocks(html) {
         else push('li', n.textContent);
       }
       else if (tag === 'blockquote') { const before = out.length; walk(n); if (out.length === before) push('q', n.textContent); else for (let i = before; i < out.length; i++) if (out[i].t === 'p') out[i].t = 'q'; }
-      else if (tag === 'table') { for (const tr of n.querySelectorAll('tr')) push('p', [...tr.cells].map(c => c.textContent.trim()).filter(Boolean).join('. ')); }
+      else if (tag === 'table') {
+        // Lee cada fila emparejando cada valor con el nombre de su columna: «Columna: valor».
+        const rows = [...n.querySelectorAll('tr')].map(tr => [...tr.cells].map(c => clean(c.textContent)));
+        if (!rows.length) continue;
+        const hasHead = n.querySelector('thead, th') || rows.length > 1;
+        const head = hasHead ? rows.shift() : [];
+        const named = head.some(Boolean);
+        push('p', 'Tabla de ' + rows.length + (rows.length === 1 ? ' fila' : ' filas') + (named ? '. Columnas: ' + head.filter(Boolean).join(', ') + '.' : '.'));
+        rows.forEach((r, i) => {
+          const parts = r.map((v, j) => !v ? '' : (named && head[j] ? head[j] + ': ' + v : v)).filter(Boolean);
+          if (parts.length) push('tr', 'Fila ' + (i + 1) + '. ' + parts.join('. ') + '.');
+        });
+        push('p', 'Fin de la tabla.');
+      }
       else if (tag === 'hr' || tag === 'br') {}
       else if (n.children.length) walk(n);
       else push('p', n.textContent);
