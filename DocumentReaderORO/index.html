@@ -20,7 +20,7 @@ header{padding:calc(12px + env(safe-area-inset-top)) 12px 8px;border-bottom:1px 
 header .tab{width:8px;height:24px;background:var(--red);flex:none}
 h1{font:600 clamp(15px,4.4vw,26px)/1.1 "Source Serif 4",Georgia,serif;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header button{flex:none;min-height:40px;padding:0 8px;font-size:13px}
-html,body{max-width:100%;overflow-x:hidden}
+html,body{max-width:100%;overflow-x:clip}
 main{max-width:760px;margin:0 auto;padding:0 16px}
 button,select,input,textarea{font:inherit;color:inherit}
 button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 14px;cursor:pointer}
@@ -53,7 +53,7 @@ input[type=range]{width:100%;accent-color:var(--red);min-height:44px}
 #docHead{margin:22px 0 6px}
 #docTitle{font:600 30px/1.1 "Source Serif 4",Georgia,serif;margin:0 0 6px;overflow-wrap:anywhere}
 #docMeta{color:var(--mut);font-size:14px;margin:0}
-#doc{font:17px/1.65 "Source Serif 4",Georgia,serif}
+#doc{font:17px/1.65 "Source Serif 4",Georgia,serif;overflow-wrap:anywhere;word-break:break-word}
 .blk{padding:4px 8px;margin:0 -8px 10px;border-radius:8px;cursor:pointer;scroll-margin:90px 0 170px}
 .blk.h{font-family:Inter,system-ui,sans-serif;font-weight:700;line-height:1.25;margin-top:22px}
 .blk.h1{font-size:24px}.blk.h2{font-size:20px}.blk.h3{font-size:18px}
@@ -63,7 +63,7 @@ input[type=range]{width:100%;accent-color:var(--red);min-height:44px}
 .blk.q{border-left:3px solid var(--line);border-radius:0;padding-inline-start:14px;font-style:italic}
 .blk.on{background:var(--hl)}
 .empty{color:var(--mut);text-align:center;padding:40px 10px}
-#bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:6px 12px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(0,0,0,.08)}
+#bar{position:fixed;left:0;right:0;bottom:0;width:100%;max-width:100vw;background:var(--bg);border-top:1px solid var(--line);padding:6px 12px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(0,0,0,.08)}
 #prog{height:4px;background:var(--panel);border-radius:2px;overflow:hidden;max-width:760px;margin:0 auto 6px}
 #prog i{display:block;height:100%;width:0;background:var(--red)}
 .ctr{display:flex;justify-content:center;align-items:center;gap:6px;max-width:420px;margin:0 auto}
