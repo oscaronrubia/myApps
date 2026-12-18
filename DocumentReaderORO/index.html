@@ -315,12 +315,13 @@ function focusBlock(force) {
 function savePos() { const pos = LS.get('lector.pos', {}); pos[S.id] = S.idx; LS.set('lector.pos', pos); }
 
 /* ---------- voz ---------- */
-function chunks(text) {
+function chunks(text, max = 220) {
   const parts = text.match(/[^.!?…;:]+[.!?…;:]*[»"”')]*\s*/g) || [text];
   const out = []; let c = '';
+  const add = w => { if ((c + ' ' + w).length > max && c) { out.push(c); c = ''; } c += (c ? ' ' : '') + w; };
   for (const p of parts) {
-    if ((c + p).length > 220 && c) { out.push(c); c = ''; }
-    if (p.length > 220) { for (const w of p.split(/(?<=,)\s+/)) { if ((c + ' ' + w).length > 220 && c) { out.push(c); c = ''; } c += (c ? ' ' : '') + w; } }
+    if ((c + p).length > max && c) { out.push(c); c = ''; }
+    if (p.length > max) { for (const w of p.split(/(?<=,)\s+/)) { if (w.length > max) w.split(/\s+/).forEach(add); else add(w); } }
     else c += p;
   }
   if (c.trim()) out.push(c);
@@ -342,6 +343,7 @@ const PIPER = [
 const P = { on: /github\.io$|^localhost$|^127\.0\.0\.1$/.test(location.hostname) && 'Worker' in window,
   worker: null, seq: 0, waits: {}, ready: '', loading: null, stored: [], cache: new Map(), queue: Promise.resolve(), audio: null };
 const pick = () => PIPER.find(e => e.id === $('voice').value) || null;
+const chunksP = t => chunks(t, 110);
 function worker() {
   if (P.worker) return P.worker;
   P.worker = new Worker('tts-worker.js', { type: 'module' });
@@ -378,14 +380,14 @@ function unitKey(e, i, c) { return S.id + '|' + e.id + '|' + i + ':' + c; }
 function unit(e, i, c) {
   const k = unitKey(e, i, c);
   if (!P.cache.has(k)) {
-    const text = chunks(S.blocks[i].x)[c];
+    const text = chunksP(S.blocks[i].x)[c];
     const job = P.queue.then(() => call({ type: 'predict', text, speaker: e.sp })).then(r => URL.createObjectURL(r.wav));
     P.queue = job.catch(() => {});
     P.cache.set(k, job);
   }
   return P.cache.get(k);
 }
-function nextOf(i, c) { const n = chunks(S.blocks[i].x).length; if (c + 1 < n) return [i, c + 1]; for (let j = i + 1; j < S.blocks.length; j++) if (chunks(S.blocks[j].x).length) return [j, 0]; return null; }
+function nextOf(i, c) { const n = chunksP(S.blocks[i].x).length; if (c + 1 < n) return [i, c + 1]; for (let j = i + 1; j < S.blocks.length; j++) if (chunksP(S.blocks[j].x).length) return [j, 0]; return null; }
 function prefetch(e, i, c, n) {
   let cur = [i, c];
   for (let k = 0; k < n && cur; k++) { unit(e, cur[0], cur[1]); cur = nextOf(cur[0], cur[1]); }
@@ -414,7 +416,7 @@ async function speakPiper() {
   try { await ensureVoice(e); } catch (err) { if (g !== S.gen) return; msg('No he podido cargar la voz: ' + err.message, true); stop(); return; }
   if (g !== S.gen || !S.playing) return;
   if (S.idx >= S.blocks.length) { S.idx = S.blocks.length - 1; stop(); $('status').textContent = 'Fin del documento · ' + S.title; return; }
-  const list = chunks(S.blocks[S.idx].x);
+  const list = chunksP(S.blocks[S.idx].x);
   if (S.chunk >= list.length) { S.idx++; S.chunk = 0; if (S.idx < S.blocks.length) { savePos(); update(); focusBlock(); } return speakPiper(); }
   prefetch(e, S.idx, S.chunk, 4);
   const done = P.cache.get(unitKey(e, S.idx, S.chunk));
@@ -489,7 +491,7 @@ function loadVoices() {
   if (!sel.options.length) { const o = document.createElement('option'); o.value = ''; o.textContent = 'Voz por defecto (español)'; sel.appendChild(o); }
   const okSaved = [...sel.options].some(o => o.value === saved);
   sel.value = okSaved ? saved : (es[0] || all[0])?.voiceURI || sel.options[0].value;
-  if (P.on) refreshStored();
+  if (P.on) refreshStored().then(() => { const e = pick(); if (e && P.stored.includes(e.v)) ensureVoice(e).catch(() => {}); });
 }
 loadVoices(); if (synth) { synth.addEventListener?.('voiceschanged', loadVoices); setTimeout(loadVoices, 800); }
 
@@ -558,6 +560,7 @@ $('rate').addEventListener('input', () => { $('rateVal').textContent = (+$('rate
 $('rate').addEventListener('change', () => { if (pick()) { if (P.audio) P.audio.playbackRate = +$('rate').value; } else if (S.playing) restart(); });
 $('voice').addEventListener('change', () => {
   LS.set('lector.voice', $('voice').value);
+  S.chunk = 0;
   const e = pick();
   if (e) ensureVoice(e).then(() => { if (S.playing) restart(); }, err => msg('No he podido cargar la voz: ' + err.message, true));
   else if (S.playing) restart();
