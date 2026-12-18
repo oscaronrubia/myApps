@@ -344,12 +344,47 @@ function speak() {
 }
 // Chrome en Android ignora a veces un speak() justo tras cancel(): esperamos un poco.
 function restart() { S.gen++; synth.cancel(); const g = S.gen; setTimeout(() => { if (g === S.gen) speak(); }, 120); }
+/* Segundo plano: un audio casi silencioso en bucle mantiene la página «sonando», para que
+   Chrome no la congele con la pantalla apagada o en otra app. Además pone controles en la
+   pantalla de bloqueo y en las notificaciones (Media Session). */
+let bg = null;
+function bgAudio() {
+  if (bg) return bg;
+  const rate = 8000, n = rate * 2, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, (i % 2 ? 3 : -3), true);   // ruido inaudible
+  bg = new Audio(URL.createObjectURL(new Blob([buf], { type: 'audio/wav' })));
+  bg.loop = true; bg.volume = 0.05;
+  return bg;
+}
+function bgOn(on) {
+  try {
+    const a = bgAudio();
+    if (on) a.play().catch(() => {}); else a.pause();
+    const ms = navigator.mediaSession;
+    if (ms) {
+      if (on && window.MediaMetadata) {
+        const icon = new URL('icon-512.png', location.href).href;
+        ms.metadata = new MediaMetadata({ title: S.title || 'DocumentReaderORO', artist: 'DocumentReaderORO', artwork: [{ src: icon, sizes: '512x512', type: 'image/png' }] });
+      }
+      ms.playbackState = on ? 'playing' : 'paused';
+    }
+  } catch {}
+}
+if (navigator.mediaSession) {
+  const ms = navigator.mediaSession, set = (k, f) => { try { ms.setActionHandler(k, f); } catch {} };
+  set('play', () => play()); set('pause', () => stop()); set('stop', () => stop());
+  set('previoustrack', () => jump(S.idx - 1)); set('nexttrack', () => jump(S.idx + 1));
+  set('seekbackward', () => jump(S.idx - 1)); set('seekforward', () => jump(S.idx + 1));
+}
 function play() {
   if (!synth) { msg('Este navegador no tiene síntesis de voz. Prueba con Chrome.', true); return; }
   if (!S.blocks.length) return;
-  S.playing = true; update(); keepAwake(true); restart();
+  S.playing = true; update(); keepAwake(true); bgOn(true); restart();
 }
-function stop() { S.playing = false; S.gen++; if (synth) synth.cancel(); keepAwake(false); update(); }
+function stop() { S.playing = false; S.gen++; if (synth) synth.cancel(); keepAwake(false); bgOn(false); update(); }
 function jump(i) {
   if (!S.blocks.length) return;
   S.idx = Math.max(0, Math.min(S.blocks.length - 1, i)); S.chunk = 0; savePos(); update(); focusBlock();
@@ -465,6 +500,10 @@ document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click
   document.querySelectorAll('.tabs button').forEach(x => { x.setAttribute('aria-selected', x === b); $(x.dataset.p).hidden = x !== b; });
 }));
 
+// Si al volver a la app la voz se ha quedado parada, la retomamos en el mismo trozo.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && S.playing && synth && !synth.speaking && !synth.pending) restart();
+});
 /* ---------- arranque ---------- */
 if (/github\.io$/.test(location.hostname)) { $('claudeNote').hidden = true; if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {}); }
 const r0 = LS.get('lector.rate', 1); $('rate').value = r0; $('rate').dispatchEvent(new Event('input'));
