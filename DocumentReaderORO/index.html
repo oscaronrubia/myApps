@@ -328,6 +328,107 @@ function chunks(text) {
 }
 function voice() { const v = $('voice').value; return S.voices.find(x => x.voiceURI === v) || null; }
 let wake = null;
+
+/* ---------- voces descargables (Piper) ----------
+   Generan audio de verdad en un worker y lo reproducen con <audio>, así que siguen sonando
+   con la pantalla apagada o con la app en segundo plano. Solo en la versión de GitHub Pages. */
+const PIPER = [
+  { id: 'piper:es_ES-sharvard-medium:1', v: 'es_ES-sharvard-medium', sp: 1, name: 'Sharvard, mujer (España)', mb: 77 },
+  { id: 'piper:es_ES-sharvard-medium:0', v: 'es_ES-sharvard-medium', sp: 0, name: 'Sharvard, hombre (España)', mb: 77 },
+  { id: 'piper:es_ES-davefx-medium:0', v: 'es_ES-davefx-medium', sp: 0, name: 'Dave, hombre (España)', mb: 63 },
+  { id: 'piper:es_MX-claude-high:0', v: 'es_MX-claude-high', sp: 0, name: 'Claude, hombre (México)', mb: 63 },
+  { id: 'piper:es_ES-carlfm-x_low:0', v: 'es_ES-carlfm-x_low', sp: 0, name: 'Carl, hombre (ligera)', mb: 28 }
+];
+const P = { on: /github\.io$|^localhost$|^127\.0\.0\.1$/.test(location.hostname) && 'Worker' in window,
+  worker: null, seq: 0, waits: {}, ready: '', loading: null, stored: [], cache: new Map(), queue: Promise.resolve(), audio: null };
+const pick = () => PIPER.find(e => e.id === $('voice').value) || null;
+function worker() {
+  if (P.worker) return P.worker;
+  P.worker = new Worker('tts-worker.js', { type: 'module' });
+  P.worker.onmessage = ({ data: d }) => {
+    if (d.type === 'progress') {
+      if (!/\.onnx$/.test(d.url || '')) return;
+      const mb = (d.loaded / 1e6).toFixed(0);
+      msg('Descargando la voz: ' + (d.total ? Math.round(100 * d.loaded / d.total) + ' %' : mb + ' MB') + '. Solo se descarga una vez; mejor con wifi.');
+      return;
+    }
+    const w = P.waits[d.id]; if (!w) return; delete P.waits[d.id];
+    d.ok ? w.res(d) : w.rej(new Error(d.error));
+  };
+  P.worker.onerror = e => { for (const k in P.waits) P.waits[k].rej(new Error(e.message || 'el worker de voz falló')); P.waits = {}; };
+  return P.worker;
+}
+const call = m => new Promise((res, rej) => { const id = ++P.seq; P.waits[id] = { res, rej }; worker().postMessage({ ...m, id }); });
+async function refreshStored() {
+  try { P.stored = (await call({ type: 'stored' })).list || []; } catch { P.stored = []; }
+  for (const e of PIPER) { const o = document.querySelector('option[value="' + e.id + '"]'); if (o) o.textContent = e.name + (P.stored.includes(e.v) ? ' · descargada' : ' · descargar ' + e.mb + ' MB'); }
+}
+function ensureVoice(e) {
+  if (P.ready === e.v) return Promise.resolve();
+  if (P.loading && P.loading.v === e.v) return P.loading.p;
+  clearCache();
+  if (!P.stored.includes(e.v)) msg('Descargando la voz ' + e.name + ' (' + e.mb + ' MB)…'); else msg('Preparando la voz…');
+  const p = call({ type: 'init', voice: e.v }).then(() => { P.ready = e.v; P.loading = null; msg('Voz lista: ' + e.name + '. Seguirá leyendo con la pantalla apagada.'); refreshStored(); },
+    err => { P.loading = null; throw err; });
+  P.loading = { v: e.v, p };
+  return p;
+}
+function clearCache() { for (const u of P.cache.values()) u.then(x => URL.revokeObjectURL(x), () => {}); P.cache.clear(); P.queue = Promise.resolve(); }
+function unitKey(e, i, c) { return S.id + '|' + e.id + '|' + i + ':' + c; }
+function unit(e, i, c) {
+  const k = unitKey(e, i, c);
+  if (!P.cache.has(k)) {
+    const text = chunks(S.blocks[i].x)[c];
+    const job = P.queue.then(() => call({ type: 'predict', text, speaker: e.sp })).then(r => URL.createObjectURL(r.wav));
+    P.queue = job.catch(() => {});
+    P.cache.set(k, job);
+  }
+  return P.cache.get(k);
+}
+function nextOf(i, c) { const n = chunks(S.blocks[i].x).length; if (c + 1 < n) return [i, c + 1]; for (let j = i + 1; j < S.blocks.length; j++) if (chunks(S.blocks[j].x).length) return [j, 0]; return null; }
+function prefetch(e, i, c, n) {
+  let cur = [i, c];
+  for (let k = 0; k < n && cur; k++) { unit(e, cur[0], cur[1]); cur = nextOf(cur[0], cur[1]); }
+  for (const [k, u] of P.cache) { const m = k.match(/\|(\d+):\d+$/); if (m && +m[1] < i - 1) { u.then(x => URL.revokeObjectURL(x), () => {}); P.cache.delete(k); } }
+}
+function audioEl() {
+  if (P.audio) return P.audio;
+  P.audio = new Audio(); P.audio.preservesPitch = true;
+  return P.audio;
+}
+function mediaState(on) {
+  const ms = navigator.mediaSession; if (!ms) return;
+  try {
+    if (on && window.MediaMetadata) ms.metadata = new MediaMetadata({ title: S.title || 'DocumentReaderORO', artist: 'DocumentReaderORO', artwork: [{ src: new URL('icon-512.png', location.href).href, sizes: '512x512', type: 'image/png' }] });
+    ms.playbackState = on ? 'playing' : 'paused';
+  } catch {}
+}
+if (navigator.mediaSession) {
+  const ms = navigator.mediaSession, set = (k, f) => { try { ms.setActionHandler(k, f); } catch {} };
+  set('play', () => play()); set('pause', () => stop()); set('stop', () => stop());
+  set('previoustrack', () => jump(S.idx - 1)); set('nexttrack', () => jump(S.idx + 1));
+}
+async function speakPiper() {
+  const g = S.gen, e = pick();
+  if (!S.playing || !e) return;
+  try { await ensureVoice(e); } catch (err) { if (g !== S.gen) return; msg('No he podido cargar la voz: ' + err.message, true); stop(); return; }
+  if (g !== S.gen || !S.playing) return;
+  if (S.idx >= S.blocks.length) { S.idx = S.blocks.length - 1; stop(); $('status').textContent = 'Fin del documento · ' + S.title; return; }
+  const list = chunks(S.blocks[S.idx].x);
+  if (S.chunk >= list.length) { S.idx++; S.chunk = 0; if (S.idx < S.blocks.length) { savePos(); update(); focusBlock(); } return speakPiper(); }
+  prefetch(e, S.idx, S.chunk, 4);
+  const done = P.cache.get(unitKey(e, S.idx, S.chunk));
+  let url;
+  const t = setTimeout(() => { if (g === S.gen) $('status').textContent = 'Generando la voz… · párrafo ' + (S.idx + 1); }, 400);
+  try { url = await done; } catch (err) { clearTimeout(t); if (g !== S.gen) return; S.chunk++; return speakPiper(); }
+  clearTimeout(t);
+  if (g !== S.gen || !S.playing) return;
+  update();
+  const a = audioEl();
+  a.src = url; a.defaultPlaybackRate = a.playbackRate = +$('rate').value;
+  a.onended = () => { if (g !== S.gen) return; S.chunk++; speakPiper(); };
+  try { await a.play(); mediaState(true); } catch (err) { if (g === S.gen) { msg('El navegador no deja reproducir el audio: ' + err.message, true); stop(); } }
+}
 async function keepAwake(on) {
   try { if (on && !wake && navigator.wakeLock) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => wake = null); } else if (!on && wake) { await wake.release(); wake = null; } } catch {}
 }
@@ -345,13 +446,19 @@ function speak() {
   function next() { S.idx++; S.chunk = 0; if (S.idx < S.blocks.length) { savePos(); update(); focusBlock(); } speak(); }
 }
 // Chrome en Android ignora a veces un speak() justo tras cancel(): esperamos un poco.
-function restart() { S.gen++; synth.cancel(); const g = S.gen; setTimeout(() => { if (g === S.gen) speak(); }, 120); }
+function restart() {
+  S.gen++;
+  if (P.audio) P.audio.pause();
+  if (synth) synth.cancel();
+  if (pick()) { speakPiper(); return; }
+  const g = S.gen; setTimeout(() => { if (g === S.gen) speak(); }, 120);
+}
 function play() {
-  if (!synth) { msg('Este navegador no tiene síntesis de voz. Prueba con Chrome.', true); return; }
+  if (!synth && !pick()) { msg('Este navegador no tiene síntesis de voz. Prueba con Chrome.', true); return; }
   if (!S.blocks.length) return;
   S.playing = true; update(); keepAwake(true); restart();
 }
-function stop() { S.playing = false; S.gen++; if (synth) synth.cancel(); keepAwake(false); update(); }
+function stop() { S.playing = false; S.gen++; if (synth) synth.cancel(); if (P.audio) P.audio.pause(); mediaState(false); keepAwake(false); update(); }
 function jump(i) {
   if (!S.blocks.length) return;
   S.idx = Math.max(0, Math.min(S.blocks.length - 1, i)); S.chunk = 0; savePos(); update(); focusBlock();
@@ -365,9 +472,7 @@ function headIdx(dir) {
 }
 
 function loadVoices() {
-  if (!synth) return;
-  const all = synth.getVoices();
-  if (!all.length) return;
+  const all = synth ? synth.getVoices() : [];
   const es = all.filter(v => /^es/i.test(v.lang)), rest = all.filter(v => !/^es/i.test(v.lang));
   const rank = v => (/es[-_]ES/i.test(v.lang) ? 0 : 1) + (v.localService ? 0 : 0.5);
   es.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
@@ -375,10 +480,18 @@ function loadVoices() {
   const sel = $('voice'), saved = LS.get('lector.voice', '');
   sel.textContent = '';
   const add = (group, list) => { if (!list.length) return; const og = document.createElement('optgroup'); og.label = group; for (const v of list) { const o = document.createElement('option'); o.value = v.voiceURI; o.textContent = v.name.replace(/^(Google|Microsoft)\s+/, '') + ' (' + v.lang + ')'; og.appendChild(o); } sel.appendChild(og); };
-  add('Español', es); add('Otros idiomas', rest);
-  sel.value = S.voices.some(v => v.voiceURI === saved) ? saved : (es[0] || all[0]).voiceURI;
+  if (P.on) {
+    const og = document.createElement('optgroup'); og.label = 'Descargables: leen con la pantalla apagada';
+    for (const e of PIPER) { const o = document.createElement('option'); o.value = e.id; o.textContent = e.name + ' · descargar ' + e.mb + ' MB'; og.appendChild(o); }
+    sel.appendChild(og);
+  }
+  add('Español (del sistema)', es); add('Otros idiomas', rest);
+  if (!sel.options.length) { const o = document.createElement('option'); o.value = ''; o.textContent = 'Voz por defecto (español)'; sel.appendChild(o); }
+  const okSaved = [...sel.options].some(o => o.value === saved);
+  sel.value = okSaved ? saved : (es[0] || all[0])?.voiceURI || sel.options[0].value;
+  if (P.on) refreshStored();
 }
-if (synth) { loadVoices(); synth.addEventListener?.('voiceschanged', loadVoices); setTimeout(loadVoices, 800); }
+loadVoices(); if (synth) { synth.addEventListener?.('voiceschanged', loadVoices); setTimeout(loadVoices, 800); }
 
 /* ---------- entradas ---------- */
 async function openFile(f) {
@@ -442,8 +555,13 @@ $('nextH').addEventListener('click', () => { const i = headIdx(1); if (i == null
 $('doc').addEventListener('click', e => { const b = e.target.closest('.blk'); if (!b) return; const i = +b.dataset.i; if (i === S.idx && S.playing) return; jump(i); if (!S.playing) play(); });
 $('doc').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('blk')) e.target.click(); });
 $('rate').addEventListener('input', () => { $('rateVal').textContent = (+$('rate').value).toFixed(1).replace('.', ',') + '×'; LS.set('lector.rate', +$('rate').value); });
-$('rate').addEventListener('change', () => { if (S.playing) restart(); });
-$('voice').addEventListener('change', () => { LS.set('lector.voice', $('voice').value); if (S.playing) restart(); });
+$('rate').addEventListener('change', () => { if (pick()) { if (P.audio) P.audio.playbackRate = +$('rate').value; } else if (S.playing) restart(); });
+$('voice').addEventListener('change', () => {
+  LS.set('lector.voice', $('voice').value);
+  const e = pick();
+  if (e) ensureVoice(e).then(() => { if (S.playing) restart(); }, err => msg('No he podido cargar la voz: ' + err.message, true));
+  else if (S.playing) restart();
+});
 document.addEventListener('keydown', e => {
   if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
   if (e.key === ' ') { e.preventDefault(); $('play').click(); }
