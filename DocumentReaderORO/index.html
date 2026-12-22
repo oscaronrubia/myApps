@@ -528,6 +528,22 @@ async function speakPiper() {
   W.tick = setInterval(() => syncUI(g), 300);
   pump(g, e);
 }
+async function keepAwake(on) {
+  try { if (on && !wake && navigator.wakeLock) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => wake = null); } else if (!on && wake) { await wake.release(); wake = null; } } catch {}
+}
+function speak() {
+  if (!S.playing) return;
+  if (S.idx >= S.blocks.length) { S.idx = S.blocks.length - 1; stop(); $('status').textContent = 'Fin del documento · ' + S.title; return; }
+  const list = chunks(S.blocks[S.idx].x);
+  if (S.chunk >= list.length) { next(); return; }
+  const g = S.gen, u = new SpeechSynthesisUtterance(list[S.chunk]);
+  const v = voice(); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'es-ES';
+  u.rate = +$('rate').value;
+  u.onend = () => { if (g !== S.gen) return; S.chunk++; speak(); };
+  u.onerror = e => { if (g !== S.gen || e.error === 'interrupted' || e.error === 'canceled') return; S.chunk++; speak(); };
+  synth.speak(u);
+  function next() { S.idx++; S.chunk = 0; if (S.idx < S.blocks.length) { savePos(); update(); focusBlock(); } speak(); }
+}
 // Chrome en Android ignora a veces un speak() justo tras cancel(): esperamos un poco.
 function restart() {
   S.gen++;
