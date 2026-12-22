@@ -10,6 +10,7 @@ App web gratuita que lee documentos en voz alta. Está pensada para el móvil (C
 |---|---|---|
 | PDF | Botón «Archivo» | Solo PDF con texto. Los escaneados (fotos de páginas) no se pueden leer. Se saltan los números de página y los encabezados y pies que se repiten. |
 | Word (.docx) | Botón «Archivo» | El formato antiguo .doc no es compatible: guárdalo antes como .docx o PDF. |
+| Libros EPUB | Botón «Archivo» | Lee los capítulos en orden, con el título del libro, y se salta el índice y las llamadas a notas. Los libros con DRM (comprados en tiendas que los protegen) no se pueden abrir. |
 | Markdown (.md) y texto (.txt) | Botón «Archivo» | El Markdown se lee limpio, sin símbolos. |
 | Texto pegado | Pestaña «Pegar texto» | Cualquier texto copiado de otra app. |
 | Página web | Pestaña «Enlace web» | Pega el enlace y pulsa «Cargar». El texto se descarga a través de [r.jina.ai](https://jina.ai/reader/), un servicio externo gratuito: no lo uses con enlaces privados. Las webs que piden iniciar sesión, como LinkedIn, no se pueden descargar. |
@@ -48,6 +49,6 @@ En iPhone, ábrela en Safari, toca «Compartir» y luego «Añadir a pantalla de
 
 Un solo `index.html`, sin servidor propio:
 
-- Lectura: [pdf.js](https://mozilla.github.io/pdf.js/), [mammoth](https://github.com/mwilliamson/mammoth.js) y [marked](https://marked.js.org/).
+- Lectura: [pdf.js](https://mozilla.github.io/pdf.js/), [mammoth](https://github.com/mwilliamson/mammoth.js), [JSZip](https://stuk.github.io/jszip/) (EPUB) y [marked](https://marked.js.org/).
 - Voz: Web Speech API (voces del sistema) y [Piper](https://github.com/rhasspy/piper) mediante [piper-tts-web](https://github.com/Mintplex-Labs/piper-tts-web) y ONNX Runtime Web, en un worker (`tts-worker.js`, `piper-bundle.js`).
 - Instalación y uso sin conexión: `manifest.webmanifest` y `sw.js`.

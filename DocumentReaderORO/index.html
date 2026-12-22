@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>DocumentReaderORO</title>
-<meta name="claude:search" content="Aplicación móvil que lee documentos en voz alta con las voces del propio teléfono. Abre archivos Markdown, texto, PDF y Word, texto pegado o el enlace de una página web, y permite elegir voz y velocidad, pausar, saltar por párrafos o títulos y retomar donde se dejó. Parecida a un lector de pantalla o a un audiolibro para tus propios documentos.">
+<meta name="claude:search" content="Aplicación móvil que lee documentos en voz alta con las voces del propio teléfono. Abre archivos Markdown, texto, PDF, Word y libros EPUB, texto pegado o el enlace de una página web, y permite elegir voz y velocidad, pausar, saltar por párrafos o títulos y retomar donde se dejó. Parecida a un lector de pantalla o a un audiolibro para tus propios documentos.">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#e3120b">
 <link rel="icon" type="image/png" href="favicon.png">
@@ -89,8 +89,8 @@ button:disabled{opacity:.4;cursor:default}
     <button role="tab" aria-selected="false" data-p="pText" id="tText">Pegar texto</button>
   </div>
   <div class="pane" id="pFile">
-    <label class="drop" for="file"><strong>Elegir un documento</strong><span>PDF con texto, Word (.docx), Markdown (.md) o texto (.txt)</span></label>
-    <input type="file" id="file" accept=".pdf,.docx,.md,.markdown,.txt,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+    <label class="drop" for="file"><strong>Elegir un documento</strong><span>PDF con texto, Word (.docx), libros EPUB, Markdown (.md) o texto (.txt)</span></label>
+    <input type="file" id="file" accept=".pdf,.docx,.epub,.md,.markdown,.txt,application/epub+zip,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
     <p class="note">El archivo se lee en tu propio móvil: no se sube a ningún sitio. Los PDF escaneados (fotos de páginas) no tienen texto y no se pueden leer.</p>
   </div>
   <div class="pane" id="pUrl" hidden>
@@ -138,7 +138,8 @@ const CDN = 'https://cdnjs.cloudflare.com/ajax/libs/';
 const LIBS = {
   marked: [CDN + 'marked/12.0.2/marked.min.js'],
   mammoth: [CDN + 'mammoth/1.8.0/mammoth.browser.min.js'],
-  pdf: [CDN + 'pdf.js/3.11.174/pdf.min.js', CDN + 'pdf.js/3.11.174/pdf.worker.min.js']
+  pdf: [CDN + 'pdf.js/3.11.174/pdf.min.js', CDN + 'pdf.js/3.11.174/pdf.worker.min.js'],
+  zip: [CDN + 'jszip/3.10.1/jszip.min.js']
 };
 const loaded = {};
 function loadScript(src) {
@@ -260,6 +261,34 @@ async function pdfToBlocks(buf, onProg) {
   flush();
   // une encabezados consecutivos (títulos partidos en dos líneas)
   return out.reduce((a, b) => { const z = a[a.length - 1]; if (z && z.t === 'h' && b.t === 'h' && z.l === b.l) z.x += ' ' + b.x; else a.push(b); return a; }, []);
+}
+// EPUB: es un .zip con capítulos en XHTML. El orden de lectura lo da el «spine» del archivo .opf.
+async function epubToBlocks(buf) {
+  await need('zip');
+  const zip = await JSZip.loadAsync(buf);
+  if (zip.file('META-INF/encryption.xml') && /EncryptedData/.test(await zip.file('META-INF/encryption.xml').async('string')))
+    throw new Error('el libro tiene protección DRM y no se puede leer');
+  const xml = t => new DOMParser().parseFromString(t, 'application/xml');
+  const container = zip.file('META-INF/container.xml');
+  if (!container) throw new Error('no parece un EPUB válido');
+  const opfPath = xml(await container.async('string')).querySelector('rootfile')?.getAttribute('full-path');
+  if (!opfPath || !zip.file(opfPath)) throw new Error('no encuentro el índice del libro');
+  const opf = xml(await zip.file(opfPath).async('string'));
+  const base = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
+  const title = [...opf.getElementsByTagName('*')].find(e => e.localName === 'title')?.textContent.trim() || '';
+  const items = {};
+  for (const it of opf.getElementsByTagName('*')) if (it.localName === 'item') items[it.getAttribute('id')] = it.getAttribute('href');
+  const spine = [...opf.getElementsByTagName('*')].filter(e => e.localName === 'itemref' && e.getAttribute('linear') !== 'no').map(e => items[e.getAttribute('idref')]).filter(Boolean);
+  const out = [];
+  for (const href of spine) {
+    const path = (base + decodeURIComponent(href.split('#')[0])).replace(/[^/]+\/\.\.\//g, '');
+    const f = zip.file(path); if (!f) continue;
+    const html = await f.async('string');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    doc.querySelectorAll('a[epub\\:type="noteref"], sup a[href^="#"], aside[epub\\:type="footnote"], nav').forEach(e => e.remove());
+    out.push(...htmlToBlocks(doc.body ? doc.body.innerHTML : html));
+  }
+  return { title, blocks: out };
 }
 async function docxToBlocks(buf) {
   await need('mammoth');
@@ -521,6 +550,7 @@ async function openFile(f) {
     let blocks;
     if (ext === 'pdf') blocks = await pdfToBlocks(new Uint8Array(await f.arrayBuffer()), (p, n) => msg('Leyendo PDF: página ' + p + ' de ' + n + '…'));
     else if (ext === 'docx') blocks = await docxToBlocks(await f.arrayBuffer());
+    else if (ext === 'epub') { const r = await epubToBlocks(await f.arrayBuffer()); blocks = r.blocks; if (r.title) { setDoc(r.title, blocks, 'archivo'); return; } }
     else if (ext === 'doc') { msg('El formato antiguo .doc no es compatible. Ábrelo en Word o Google Docs y guárdalo como .docx o PDF.', true); return; }
     else if (ext === 'md' || ext === 'markdown') blocks = await mdToBlocks(await f.text());
     else { const t = await f.text(); blocks = looksMd(t) ? await mdToBlocks(t) : textToBlocks(t); }
