@@ -25,6 +25,7 @@ self.onmessage = async ({ data: m }) => {
       self.postMessage({ id: m.id, ok: true });
     } else if (m.type === 'predict') {
       globalThis.__piperSpeaker = m.speaker || 0;
+      globalThis.__piperRate = m.rate || 1;
       const wav = await session.predict(m.text);
       self.postMessage({ id: m.id, ok: true, wav });
     }

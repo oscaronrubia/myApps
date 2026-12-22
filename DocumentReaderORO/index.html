@@ -422,12 +422,13 @@ function ensureVoice(e) {
   return p;
 }
 function clearCache() { for (const u of P.cache.values()) u.then(x => URL.revokeObjectURL(x), () => {}); P.cache.clear(); P.queue = Promise.resolve(); }
-function unitKey(e, i, c) { return S.id + '|' + e.id + '|' + i + ':' + c; }
+function unitKey(e, i, c) { return S.id + '|' + e.id + '|' + $('rate').value + '|' + i + ':' + c; }
 function unit(e, i, c) {
   const k = unitKey(e, i, c);
   if (!P.cache.has(k)) {
     const text = chunksP(S.blocks[i].x)[c];
-    const job = P.queue.then(() => call({ type: 'predict', text, speaker: e.sp })).then(r => URL.createObjectURL(r.wav));
+    const job = P.queue.then(() => { const t0 = performance.now(); return call({ type: 'predict', text, speaker: e.sp, rate: +$('rate').value }).then(r => { measure(r.wav, performance.now() - t0); return r; }); })
+      .then(r => URL.createObjectURL(r.wav));
     P.queue = job.catch(() => {});
     P.cache.set(k, job);
   }
@@ -439,10 +440,66 @@ function prefetch(e, i, c, n) {
   for (let k = 0; k < n && cur; k++) { unit(e, cur[0], cur[1]); cur = nextOf(cur[0], cur[1]); }
   for (const [k, u] of P.cache) { const m = k.match(/\|(\d+):\d+$/); if (m && +m[1] < i - 1) { u.then(x => URL.revokeObjectURL(x), () => {}); P.cache.delete(k); } }
 }
-function audioEl() {
-  if (P.audio) return P.audio;
-  P.audio = new Audio(); P.audio.preservesPitch = true;
-  return P.audio;
+// Velocidad: si generar una frase cuesta casi tanto como escucharla, la lectura se queda sin
+// audio preparado, Android ve la app en silencio y la congela con la pantalla apagada.
+const speed = { gen: 0, dur: 0, warned: false };
+function measure(wav, ms) {
+  // WAV PCM de 16 bits: duración = (bytes - cabecera) / (2 × frecuencia). Piper usa 16 o 22,05 kHz.
+  const rate = /x_low/.test(P.ready) ? 16000 : 22050;
+  speed.gen += ms / 1000; speed.dur += Math.max(0.1, (wav.size - 44) / (2 * rate));
+  if (!speed.warned && speed.dur > 15 && speed.gen / speed.dur > 0.8) {
+    speed.warned = true;
+    msg('Aviso: en este móvil la voz elegida se genera casi tan despacio como se lee, y con la pantalla apagada puede cortarse. Prueba la voz Carl (ligera), que es mucho más rápida.', true);
+  }
+}
+// Reproducción continua: cada frase generada se programa en un AudioContext, una detrás de otra,
+// con hasta 90 s preparados por adelantado. Todo sale por un único <audio> que nunca se detiene
+// entre frases, así Android lo trata como música y no congela la app con la pantalla apagada.
+const W = { ctx: null, dest: null, out: null, sched: [], src: [], end: 0, next: null, pumping: false, tick: null };
+function waInit() {
+  if (W.ctx) return;
+  W.ctx = new (window.AudioContext || window.webkitAudioContext)();
+  W.dest = W.ctx.createMediaStreamDestination();
+  W.out = new Audio(); W.out.srcObject = W.dest.stream;
+}
+function waFlush() {
+  for (const x of W.src) { try { x.stop(); } catch {} }
+  W.src = []; W.sched = []; W.end = 0; W.next = null;
+  clearInterval(W.tick); W.tick = null;
+}
+async function pump(g, e) {
+  if (W.pumping || !e) return;
+  W.pumping = true;
+  try {
+    while (g === S.gen && S.playing && W.next && (W.end - W.ctx.currentTime) < 90) {
+      const [i, c] = W.next;
+      prefetch(e, i, c, 8);
+      if (!W.sched.length) $('status').textContent = 'Generando la voz… · párrafo ' + (i + 1);
+      let url;
+      try { url = await unit(e, i, c); } catch { if (g === S.gen) W.next = nextOf(i, c); continue; }
+      const buf = await W.ctx.decodeAudioData(await (await fetch(url)).arrayBuffer());
+      if (g !== S.gen || !S.playing) return;
+      const src = W.ctx.createBufferSource(); src.buffer = buf; src.connect(W.dest);
+      const start = Math.max(W.ctx.currentTime + 0.05, W.end);
+      src.start(start); W.src.push(src);
+      W.end = start + buf.duration;
+      W.sched.push({ i, c, start, end: W.end });
+      W.next = nextOf(i, c);
+      if (W.sched.length === 1) update();
+    }
+  } catch (err) {
+    if (g === S.gen) { msg('Error al generar la voz: ' + (err.message || err), true); stop(); }
+  } finally { W.pumping = false; }
+}
+function syncUI(g) {
+  if (g !== S.gen || !W.ctx) return;
+  const now = W.ctx.currentTime;
+  const u = W.sched.find(x => now >= x.start && now < x.end);
+  if (u && (u.i !== S.idx || u.c !== S.chunk)) { const np = u.i !== S.idx; S.idx = u.i; S.chunk = u.c; if (np) { savePos(); update(); focusBlock(); } }
+  W.sched = W.sched.filter(x => x.end > now - 1);
+  W.src = W.src.filter(x => x.buffer && true);
+  if (!W.next && W.end > 0 && now >= W.end) { stop(); $('status').textContent = 'Fin del documento · ' + S.title; return; }
+  pump(g, pick());
 }
 function mediaState(on) {
   const ms = navigator.mediaSession; if (!ms) return;
@@ -459,44 +516,22 @@ if (navigator.mediaSession) {
 async function speakPiper() {
   const g = S.gen, e = pick();
   if (!S.playing || !e) return;
+  waInit();                                   // aquí aún estamos dentro del toque del usuario
+  W.ctx.resume(); W.out.play().catch(() => {});
   try { await ensureVoice(e); } catch (err) { if (g !== S.gen) return; msg('No he podido cargar la voz: ' + err.message, true); stop(); return; }
   if (g !== S.gen || !S.playing) return;
-  if (S.idx >= S.blocks.length) { S.idx = S.blocks.length - 1; stop(); $('status').textContent = 'Fin del documento · ' + S.title; return; }
-  const list = chunksP(S.blocks[S.idx].x);
-  if (S.chunk >= list.length) { S.idx++; S.chunk = 0; if (S.idx < S.blocks.length) { savePos(); update(); focusBlock(); } return speakPiper(); }
-  prefetch(e, S.idx, S.chunk, 4);
-  const done = P.cache.get(unitKey(e, S.idx, S.chunk));
-  let url;
-  const t = setTimeout(() => { if (g === S.gen) $('status').textContent = 'Generando la voz… · párrafo ' + (S.idx + 1); }, 400);
-  try { url = await done; } catch (err) { clearTimeout(t); if (g !== S.gen) return; S.chunk++; return speakPiper(); }
-  clearTimeout(t);
-  if (g !== S.gen || !S.playing) return;
-  update();
-  const a = audioEl();
-  a.src = url; a.defaultPlaybackRate = a.playbackRate = +$('rate').value;
-  a.onended = () => { if (g !== S.gen) return; S.chunk++; speakPiper(); };
-  try { await a.play(); mediaState(true); } catch (err) { if (g === S.gen) { msg('El navegador no deja reproducir el audio: ' + err.message, true); stop(); } }
-}
-async function keepAwake(on) {
-  try { if (on && !wake && navigator.wakeLock) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => wake = null); } else if (!on && wake) { await wake.release(); wake = null; } } catch {}
-}
-function speak() {
-  if (!S.playing) return;
-  if (S.idx >= S.blocks.length) { S.idx = S.blocks.length - 1; stop(); $('status').textContent = 'Fin del documento · ' + S.title; return; }
-  const list = chunks(S.blocks[S.idx].x);
-  if (S.chunk >= list.length) { next(); return; }
-  const g = S.gen, u = new SpeechSynthesisUtterance(list[S.chunk]);
-  const v = voice(); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'es-ES';
-  u.rate = +$('rate').value;
-  u.onend = () => { if (g !== S.gen) return; S.chunk++; speak(); };
-  u.onerror = e => { if (g !== S.gen || e.error === 'interrupted' || e.error === 'canceled') return; S.chunk++; speak(); };
-  synth.speak(u);
-  function next() { S.idx++; S.chunk = 0; if (S.idx < S.blocks.length) { savePos(); update(); focusBlock(); } speak(); }
+  waFlush();
+  if (S.idx >= S.blocks.length) S.idx = S.blocks.length - 1;
+  W.next = S.chunk < chunksP(S.blocks[S.idx].x).length ? [S.idx, S.chunk] : nextOf(S.idx, S.chunk);
+  if (!W.next) { stop(); $('status').textContent = 'Fin del documento · ' + S.title; return; }
+  mediaState(true);
+  W.tick = setInterval(() => syncUI(g), 300);
+  pump(g, e);
 }
 // Chrome en Android ignora a veces un speak() justo tras cancel(): esperamos un poco.
 function restart() {
   S.gen++;
-  if (P.audio) P.audio.pause();
+  waFlush();
   if (synth) synth.cancel();
   if (pick()) { speakPiper(); return; }
   const g = S.gen; setTimeout(() => { if (g === S.gen) speak(); }, 120);
@@ -506,7 +541,7 @@ function play() {
   if (!S.blocks.length) return;
   S.playing = true; update(); keepAwake(true); restart();
 }
-function stop() { S.playing = false; S.gen++; if (synth) synth.cancel(); if (P.audio) P.audio.pause(); mediaState(false); keepAwake(false); update(); }
+function stop() { S.playing = false; S.gen++; if (synth) synth.cancel(); waFlush(); if (W.out) W.out.pause(); mediaState(false); keepAwake(false); update(); }
 function jump(i) {
   if (!S.blocks.length) return;
   S.idx = Math.max(0, Math.min(S.blocks.length - 1, i)); S.chunk = 0; savePos(); update(); focusBlock();
@@ -604,7 +639,7 @@ $('nextH').addEventListener('click', () => { const i = headIdx(1); if (i == null
 $('doc').addEventListener('click', e => { const b = e.target.closest('.blk'); if (!b) return; const i = +b.dataset.i; if (i === S.idx && S.playing) return; jump(i); if (!S.playing) play(); });
 $('doc').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('blk')) e.target.click(); });
 $('rate').addEventListener('input', () => { $('rateVal').textContent = (+$('rate').value).toFixed(1).replace('.', ',') + '×'; LS.set('lector.rate', +$('rate').value); });
-$('rate').addEventListener('change', () => { if (pick()) { if (P.audio) P.audio.playbackRate = +$('rate').value; } else if (S.playing) restart(); });
+$('rate').addEventListener('change', () => { if (pick()) clearCache(); if (S.playing) restart(); });
 $('delVoice').addEventListener('click', () => { const e = pick(); if (e) delVoices([e.v]); });
 $('delAll').addEventListener('click', () => delVoices([...P.stored]));
 $('voice').addEventListener('change', () => {
